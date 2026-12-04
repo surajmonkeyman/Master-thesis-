@@ -1,0 +1,94 @@
+pub fn client_side_batch(x: &[Vec<u8>], hat_x: &Vec<Fr>, width: usize,indices_1: &Vec<u32>, id: u8, r: &Fr)
+            -> (G1Affine,Vec<Option<ProofNode>>, Vec<Vec<u8>>, Vec<Fr>, Fr, Vec<Fr>){
+    let indices: Vec<usize> = indices_1.iter().map(|i| *i as usize).collect();
+    //let buildtree = Instant::now();
+    let verkle_tree: VerkleTree =VerkleTree::new(hat_x, width).expect("Failed to create VerkleTree");
+    //println!("Verkle tree created {:?}", buildtree.elapsed());
+
+    //let findcomm = Instant::now();
+    let commit: G1Affine = VerkleTree::root_commitment(&verkle_tree).unwrap();
+    //println!("commitment found {:?}", findcomm.elapsed());
+
+    //let startproof = Instant::now();
+    let mut proof: Vec<Option<ProofNode>> = VerkleTree::generate_batch_proof( &verkle_tree, indices.to_vec(), hat_x);
+    proof.retain(|node| node.is_some());
+    //println!("proof found {:?}", startproof.elapsed());
+
+
+    //println!("Proofs of verkle tree created, start EEA");
+    //let proof: Vec<VerkleProof> = proving(&hat_x, &verkle_tree, &indices);
+
+    // SIDE OF THE CLIENT EEA
+    let starteea = Instant::now();
+    let selected_x: Vec<Vec<u8>> = authorization::prep_set_from_index(x, &indices);
+    let selected_hat_x: Vec<Fr> = authorization::prep_set_from_index_hat(hat_x, &indices);
+    /* to generate a proof the prover first samles a random element z */
+    let rand: u8 = random!();
+    let z: Fr = Fr::from(rand);
+    /* then the prover computes t= H_1(x_i)^z */
+    let proof_eea_t_i: Vec<Fr> = build_hat_x(selected_x.clone(), id, z);
+    let h_1_x: Vec<Fr> = build_hat_x(selected_x.clone(), id, Fr::from(1));
+
+    /* To make the protocol non interactive we first zip t_i with H_1(x_i)*/
+    // TODO, CHECK IF PAR.ITER IS FASTER OR SLOWER
+    let combined: Vec<(Fr,Fr)> = proof_eea_t_i.iter().cloned().zip(h_1_x).collect();
+    let c: Fr = authorization::hash_h(combined);
+    /* The prover sends t_i, and s=z+cr */
+    let proof_eea_s: Fr = z+c*r;
+    println!("EEA proofs finished {:?}", starteea.elapsed());
+
+    (commit, proof, selected_x, selected_hat_x, proof_eea_s, proof_eea_t_i)
+
+}
+
+
+
+fn check_eea_proof (hat_x: Vec<Fr>, t_i: Vec<Fr>, h_i:Vec<Fr>, s: Fr, c: Fr) -> bool{
+    hat_x.par_iter()
+        .zip(h_i.par_iter())
+        .zip(t_i.par_iter())
+        .all(|((&x,&h),&t)| x*s == t+h*c)
+}
+
+pub fn judge_side_batch (root: G1Affine, r: &Fr, proof_verkle: Vec<Option<ProofNode>>, width: usize, selected_x: Vec<Vec<u8>>, id: u8, sk: Fr) -> G1Projective {
+// SIDE OF THE JUDGE EEA PROOF
+    /* To verify the verifier takes as input the commitment selected_hat_x
+        and the elements selected_x as well as the values t_i and s.
+        For each i check if H(x_i||id)^s = t_i * h_i^c
+    */
+
+    // To append id to x we use the function build hat x but we raise to power 1
+    let checkhat = Instant::now();
+    let check_hat_x: Vec<Fr> = build_hat_x(selected_x.clone(), id, Fr::from(1));
+    println!("checking hat x {:?}", checkhat.elapsed());
+
+    let eeaproofs = Instant::now();
+    // Compute the value c 
+    // TODO CHECK IF PAR_ITER IS SLOWER OR FASTER, AND MAYBE MAKE SEPERATE FUNCTION FOR THIS
+    let combinedpar = Instant::now();
+    let _combined: Vec<(Fr,Fr)> = t_i.par_iter().cloned()
+                    .zip(check_hat_x.clone().into_par_iter()).collect();
+    println!("combined with par {:?}", combinedpar.elapsed());
+    let combined: Vec<(Fr,Fr)> = t_i.iter().cloned()
+                .zip(check_hat_x.clone().into_iter()).collect();
+    println!("combined classic {:?}", combinedpar.elapsed());
+    let c: Fr = authorization::hash_h(combined);
+    // TODO TIP JELLE: Geef 2 input aan hash, ti, hat_x, als een slice, &[Fr], hash(&ti, &check_hat_x)
+
+    // check the EEA proof with these values
+    let b1: bool = check_eea_proof(check_hat_x, t_i, selected_hat_x, s, c);
+    println!("EEA proof check takes {:?}", eeaproofs.elapsed());
+
+    // Check the verkle tree proofs with these values
+    let verkleprooftest = Instant::now();
+    let b2: bool = VerkleTree::batch_proof_verify(root, proof_verkle, width);
+    //println!("verkle proofs checked");
+    println!("verkle proofs checked {:?}", verkleprooftest.elapsed());
+    if  !b1 || !b2  {
+        println!("Either the EEA or verkle proof is not considered good");
+    }
+    assert!(b1 & b2);
+
+    // return signature of the root
+    root*sk
+}

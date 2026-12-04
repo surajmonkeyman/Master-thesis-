@@ -1,0 +1,39 @@
+# This is python code for generating the sets for the receiver and sender
+
+import random
+from faker import Faker
+Faker.seed(0)
+fake = Faker()
+
+# Initiate the set of the receiver 
+receiv_ip = set()
+while len(receiv_ip) < (2**26):
+    new_ip = fake.ipv6()
+    receiv_ip.add(new_ip)
+
+receiv_ip_list = list(receiv_ip)
+
+# Initiate the set of the Sender, we add 10% of the Receiver list to
+# the list of the Sender to force an intersection
+
+random.shuffle(receiv_ip_list)
+sender_ip = set(receiv_ip_list[:int((2**26)*0.1)])
+while len(sender_ip) < (2**26):
+    new_ip = fake.ipv6()
+    sender_ip.add(new_ip)
+    
+sender_ip_list = list(sender_ip)
+
+# Shuffle the list of the sender to have the 10% equal values random in the list
+random.shuffle(sender_ip_list)
+
+# Write the values to files 
+with open("Sender.txt", "w") as f:
+    for ip in sender_ip_list:
+        f.write(ip + "\n")
+
+with open("Receiver.txt", "w") as f:
+    for ip in receiv_ip:
+        f.write(ip + "\n")
+
+print("Thanks for using Faker, you can find the values in the files")
