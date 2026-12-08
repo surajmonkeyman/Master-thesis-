@@ -21,8 +21,8 @@ link: https://github.com/sg003/psi-implementation
 paper: Bandwidth Efficient Partial Authorized PSI
 link: https://github.com/TjitskeKoster/Bandwidth_Efficient_Partially_Authorized_PSI
 
-paper: 
-link: 
+paper: Multi-party (Partial) Authorized Private Set Intersection
+link: https://anonymous.4open.science/r/multi_party_apsi-4442/README.md
 
 paper: 
 link: 
